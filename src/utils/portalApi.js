@@ -20,6 +20,22 @@ export async function getSignedUrl(bucket, path) {
   return data.signedUrl
 }
 
+// Original filename of an uploaded material ("1718000000000_notes.pdf" → "notes.pdf").
+export function materialFileName(storagePath) {
+  const base = (storagePath || '').split('/').pop() || 'download'
+  return base.replace(/^\d{10,}_/, '')
+}
+
+// Signed URL that makes the browser save the file (Content-Disposition: attachment)
+// instead of trying to open it in a new tab.
+export async function getMaterialDownloadUrl(storagePath) {
+  const { data, error } = await supabase.storage
+    .from(MATERIALS_BUCKET)
+    .createSignedUrl(storagePath, SIGNED_URL_TTL, { download: materialFileName(storagePath) })
+  if (error) throw error
+  return data.signedUrl
+}
+
 // ---- student ----
 export async function listMyMaterials() {
   // RLS returns only materials assigned to this student or their subjects.

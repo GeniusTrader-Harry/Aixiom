@@ -155,12 +155,18 @@ create policy "fb student read" on public.feedback for select using (student_id 
 --    Buckets: 'materials' (private), 'submissions' (private)
 -- ────────────────────────────────────────────────────────────────────────────
 -- Run after the buckets exist:
--- materials: teachers write, assigned students read (read is enforced via signed URLs
---   issued by the app after checking the materials table; keep bucket private).
+-- materials: teachers write; assigned students read via signed URLs (keep bucket private).
 create policy "materials bucket teacher write" on storage.objects for insert
   to authenticated with check (bucket_id = 'materials' and public.is_teacher());
 create policy "materials bucket teacher manage" on storage.objects for all
   to authenticated using (bucket_id = 'materials' and public.is_teacher());
+-- Students need SELECT to create signed download URLs. Allowed only for objects
+--   referenced by a materials row they can see (subquery runs under their RLS).
+create policy "materials bucket student read" on storage.objects for select
+  to authenticated using (
+    bucket_id = 'materials'
+    and exists (select 1 from public.materials m where m.storage_path = storage.objects.name)
+  );
 
 -- submissions: a student writes into their own folder (path prefixed with their uid);
 --   teachers can read everything.

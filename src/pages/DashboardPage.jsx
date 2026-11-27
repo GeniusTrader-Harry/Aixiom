@@ -1,8 +1,6 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  FaExternalLinkAlt,
-  FaGoogleDrive,
   FaFileAlt,
   FaCalendarAlt,
   FaSignOutAlt,
@@ -12,8 +10,6 @@ import {
   FaCommentDots,
   FaCloudUploadAlt,
   FaChalkboardTeacher,
-  FaChevronDown,
-  FaBookOpen,
 } from 'react-icons/fa'
 import { Link } from 'react-router-dom'
 import Section from '../components/ui/Section'
@@ -25,19 +21,17 @@ import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
 import { mentors, sessionTypes } from '../utils/dashboardData'
 import { studentCourseView } from '../utils/studentCourses'
+import CourseMaterials from '../components/portal/CourseMaterials'
 import {
   listMyMaterials,
   listMyFeedback,
   listMySubmissions,
   listMyEnrollments,
   submitWork,
-  getSignedUrl,
 } from '../utils/portalApi'
 import { siteConfig } from '../utils/constants'
 
 const SESSIONS_KEY = 'aixiom_sessions'
-
-const materialTypeIcons = { link: FaExternalLinkAlt, drive: FaGoogleDrive, file: FaFileAlt }
 
 const strings = {
   en: {
@@ -235,39 +229,6 @@ function StudentDashboard({ user, profile, role, signOut, lang, t }) {
 
   const studentName = profile?.full_name || user?.email || 'Student'
 
-  const openMaterial = async (m) => {
-    if (m.kind === 'link' && m.url) {
-      window.open(m.url, '_blank', 'noopener')
-    } else if (m.kind === 'file' && m.storage_path) {
-      try {
-        const url = await getSignedUrl('materials', m.storage_path)
-        window.open(url, '_blank', 'noopener')
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
-  const renderMaterials = (items) => (
-    <ul className="space-y-2">
-      {items.map((m) => {
-        const TypeIcon = materialTypeIcons[m.kind] ?? FaFileAlt
-        return (
-          <li key={m.id}>
-            <button
-              onClick={() => openMaterial(m)}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-gray-900 border border-gray-800 text-gray-200 hover:border-gray-500 hover:text-white transition-colors group text-left"
-            >
-              <TypeIcon className="text-gray-500 group-hover:text-white transition-colors flex-shrink-0" />
-              <span className="flex-1">{lang === 'zh' ? m.title_zh || m.title_en : m.title_en}</span>
-              <FaExternalLinkAlt className="text-xs text-gray-600 group-hover:text-white transition-colors" />
-            </button>
-          </li>
-        )
-      })}
-    </ul>
-  )
-
   const handleUpload = async (e) => {
     e.preventDefault()
     if (!upload.file || !upload.title || !courses.some((s) => s.id === selectedSubject)) return
@@ -371,58 +332,14 @@ function StudentDashboard({ user, profile, role, signOut, lang, t }) {
           {/* ---- Courses ---- */}
           {activeTab === 'courses' && (
             <motion.div key={'courses-' + lang} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.35 }}>
-              <div className="mb-8">
-                <h2 className="text-2xl font-bold text-white mb-2">{t.coursesHeading}</h2>
-                <p className="text-gray-400">{t.coursesSub}</p>
-              </div>
-              <div className="space-y-4 max-w-3xl">
-                {courseNotice && <p role="status" className="text-gray-400">{courseNotice}</p>}
-                {courses.map((course) => {
-                  const items = course.materials
-                  const isOpen = openCourses.has(course.id)
-                  return (
-                    <div key={course.id} className="rounded-xl border border-gray-800 bg-gray-950 overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => toggleCourse(course.id)}
-                        aria-expanded={isOpen}
-                        className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-gray-900/60 transition-colors"
-                      >
-                        <div className="flex items-center gap-4 min-w-0">
-                          <div className="flex items-center justify-center w-11 h-11 bg-white/10 text-white rounded-xl flex-shrink-0">
-                            <FaBookOpen className="text-lg" />
-                          </div>
-                          <h3 className="text-white font-semibold">{subjectName(course)}</h3>
-                        </div>
-                        <div className="flex items-center gap-3 flex-shrink-0">
-                          {items.length > 0 && (
-                            <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-white/10 text-gray-300 border border-white/20">
-                              {items.length}
-                            </span>
-                          )}
-                          <FaChevronDown className={`text-gray-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-                        </div>
-                      </button>
-                      {isOpen && (
-                        <div className="px-5 pb-5 pt-1">
-                          {items.length === 0 ? (
-                            <p className="text-gray-600 text-sm py-1">{t.noMaterialsForCourse}</p>
-                          ) : (
-                            renderMaterials(items)
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-
-                {personalMaterials.length > 0 && (
-                  <section className="pt-4">
-                    <h3 className="text-white font-semibold mb-3">{t.personalMaterials}</h3>
-                    {renderMaterials(personalMaterials)}
-                  </section>
-                )}
-              </div>
+              <CourseMaterials
+                courses={courses}
+                personalMaterials={personalMaterials}
+                notice={courseNotice}
+                openCourses={openCourses}
+                onToggle={toggleCourse}
+                lang={lang}
+              />
             </motion.div>
           )}
 

@@ -1,6 +1,6 @@
 const DEFAULT_MODEL = process.env.GOOGLE_AI_MODEL || 'gemini-2.0-flash'
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,

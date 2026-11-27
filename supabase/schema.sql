@@ -48,6 +48,7 @@ create table public.subjects (
 
 insert into public.subjects (id, name_en, name_zh) values
   ('alevel-econ', 'A-Level Economics', 'A-Level 经济学'),
+  ('alevel-maths', 'A-Level Mathematics', 'A-Level 数学'),
   ('igcse',       'IGCSE Economics',   'IGCSE 经济学'),
   ('ielts',       'IELTS',             '雅思'),
   ('epq',         'EPQ',               'EPQ 拓展项目'),

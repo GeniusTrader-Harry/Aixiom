@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   FaExternalLinkAlt,
@@ -24,13 +24,12 @@ import PortalNotice from '../components/portal/PortalNotice'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
 import { mentors, sessionTypes } from '../utils/dashboardData'
-import { translations } from '../utils/translations'
-import { courseIcons, courseKey, groupMaterialsByCourse } from '../utils/courses'
+import { studentCourseView } from '../utils/studentCourses'
 import {
   listMyMaterials,
   listMyFeedback,
   listMySubmissions,
-  listSubjects,
+  listMyEnrollments,
   submitWork,
   getSignedUrl,
 } from '../utils/portalApi'
@@ -51,10 +50,11 @@ const strings = {
     teacherLink: 'Open Teacher Portal',
     tabs: { courses: 'Courses', booking: 'Book a Session', feedback: 'My Feedback', submit: 'Submit Work' },
     coursesHeading: 'Your Courses',
-    coursesSub: 'All the courses we offer — open a course to see its materials.',
-    noMaterials: 'No materials yet — your tutor will share them here.',
+    coursesSub: 'Open one of your enrolled subjects to see its materials.',
+    noEnrollments: 'You’re not enrolled in a subject yet. Ask your tutor to enrol you.',
+    coursesError: 'Your subjects couldn’t be loaded. Refresh the page to try again.',
     noMaterialsForCourse: 'No materials shared for this course yet.',
-    otherMaterials: 'Other Materials',
+    personalMaterials: 'Shared directly with you',
     feedbackHeading: 'Feedback & Grades',
     feedbackSub: 'Comments and grades from your tutors.',
     noFeedback: 'No feedback yet.',
@@ -101,10 +101,11 @@ const strings = {
     teacherLink: '进入教师中心',
     tabs: { courses: '课程', booking: '预约课程', feedback: '我的反馈', submit: '提交作业' },
     coursesHeading: '您的课程',
-    coursesSub: '我们提供的全部课程——展开课程即可查看相关资料。',
-    noMaterials: '暂无资料——导师会在此处分享。',
+    coursesSub: '展开您已选修的科目，即可查看相关资料。',
+    noEnrollments: '您尚未加入任何科目，请联系导师为您添加课程。',
+    coursesError: '科目加载失败，请刷新页面重试。',
     noMaterialsForCourse: '该课程暂无资料。',
-    otherMaterials: '其他资料',
+    personalMaterials: '导师单独分享给您的资料',
     feedbackHeading: '反馈与成绩',
     feedbackSub: '导师给您的评语与成绩。',
     noFeedback: '暂无反馈。',
@@ -165,13 +166,20 @@ export default function DashboardPage() {
   const { lang } = useLanguage()
   const t = strings[lang] ?? strings.en
   const { user, profile, role, loading, isSupabaseConfigured, signOut } = useAuth()
+  if (!isSupabaseConfigured) return <PortalNotice title={t.gateTitle} message={t.notConfigured} />
+  if (loading) return <PortalNotice title={t.gateTitle} message={t.loading} />
+  if (!user) return <PortalLogin title={t.gateTitle} subtitle={t.gateSubtitle} crossTo="teacher" />
 
+  return <StudentDashboard key={user.id} user={user} profile={profile} role={role} signOut={signOut} lang={lang} t={t} />
+}
+
+function StudentDashboard({ user, profile, role, signOut, lang, t }) {
   const [activeTab, setActiveTab] = useState('courses')
-  const [materials, setMaterials] = useState([])
+  const [courseView, setCourseView] = useState({ courses: [], personalMaterials: [], status: 'loading' })
+  const { courses, personalMaterials, status } = courseView
   const [openCourses, setOpenCourses] = useState(() => new Set())
   const [feedback, setFeedback] = useState([])
   const [submissions, setSubmissions] = useState([])
-  const [subjects, setSubjects] = useState([])
 
   const [sessions, setSessions] = useState(() => loadJSON(SESSIONS_KEY, []))
   const [form, setForm] = useState({
@@ -186,36 +194,37 @@ export default function DashboardPage() {
 
   // Load the student's data once signed in.
   useEffect(() => {
-    if (!user) return
     let active = true
-    Promise.all([listMyMaterials(), listMyFeedback(), listMySubmissions(), listSubjects()])
-      .then(([m, f, s, subj]) => {
+    Promise.all([listMyEnrollments(user.id), listMyMaterials()])
+      .then(([enrollments, materials]) => {
         if (!active) return
-        setMaterials(m)
+        const view = studentCourseView(enrollments, materials, user.id)
+        setCourseView({ ...view, status: 'ready' })
+        setOpenCourses(new Set(view.courses.filter((s) => s.materials.length).map((s) => s.id)))
+      })
+      .catch(() => {
+        if (active) setCourseView({ courses: [], personalMaterials: [], status: 'error' })
+      })
+    Promise.all([listMyFeedback(), listMySubmissions()])
+      .then(([f, s]) => {
+        if (!active) return
         setFeedback(f)
         setSubmissions(s)
-        setSubjects(subj)
       })
       .catch(() => {})
     return () => {
       active = false
     }
-  }, [user])
+  }, [user.id])
 
   useEffect(() => {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
   }, [sessions])
 
-  // The course catalogue shown on the public Courses page, in the current language.
-  const courseCatalog = translations[lang]?.coursesPage?.courses ?? []
-
-  // Group the student's materials under the course each one belongs to.
-  const materialsByCourse = useMemo(() => groupMaterialsByCourse(materials), [materials])
-
-  // Auto-expand the courses that actually have materials once they load.
-  useEffect(() => {
-    setOpenCourses(new Set(Object.keys(materialsByCourse)))
-  }, [materialsByCourse])
+  const courseNotice = status === 'loading' ? t.loading : status === 'error' ? t.coursesError
+    : courses.length === 0 ? t.noEnrollments : null
+  const selectedSubject = courses.length === 1 ? courses[0].id : upload.subjectId
+  const subjectName = (s) => lang === 'zh' ? s.name_zh || s.name_en : s.name_en
 
   const toggleCourse = (k) =>
     setOpenCourses((prev) => {
@@ -261,13 +270,13 @@ export default function DashboardPage() {
 
   const handleUpload = async (e) => {
     e.preventDefault()
-    if (!upload.file || !upload.title) return
+    if (!upload.file || !upload.title || !courses.some((s) => s.id === selectedSubject)) return
     setUploadState('busy')
     try {
       await submitWork({
         userId: user.id,
         title: upload.title,
-        subjectId: upload.subjectId,
+        subjectId: selectedSubject,
         note: upload.note,
         file: upload.file,
       })
@@ -308,17 +317,6 @@ export default function DashboardPage() {
   }
 
   const removeSession = (id) => setSessions((prev) => prev.filter((s) => s.id !== id))
-
-  // ---------- Gate states ----------
-  if (!isSupabaseConfigured) {
-    return <PortalNotice title={t.gateTitle} message={t.notConfigured} />
-  }
-  if (loading) {
-    return <PortalNotice title={t.gateTitle} message={t.loading} />
-  }
-  if (!user) {
-    return <PortalLogin title={t.gateTitle} subtitle={t.gateSubtitle} crossTo="teacher" />
-  }
 
   return (
     <div className="pt-24">
@@ -378,27 +376,23 @@ export default function DashboardPage() {
                 <p className="text-gray-400">{t.coursesSub}</p>
               </div>
               <div className="space-y-4 max-w-3xl">
-                {courseCatalog.map((course, index) => {
-                  const k = courseKey(course)
-                  const items = materialsByCourse[k] ?? []
-                  const isOpen = openCourses.has(k)
-                  const Icon = courseIcons[index] ?? FaBookOpen
+                {courseNotice && <p role="status" className="text-gray-400">{courseNotice}</p>}
+                {courses.map((course) => {
+                  const items = course.materials
+                  const isOpen = openCourses.has(course.id)
                   return (
-                    <div key={k} className="rounded-xl border border-gray-800 bg-gray-950 overflow-hidden">
+                    <div key={course.id} className="rounded-xl border border-gray-800 bg-gray-950 overflow-hidden">
                       <button
                         type="button"
-                        onClick={() => toggleCourse(k)}
+                        onClick={() => toggleCourse(course.id)}
                         aria-expanded={isOpen}
                         className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-gray-900/60 transition-colors"
                       >
                         <div className="flex items-center gap-4 min-w-0">
                           <div className="flex items-center justify-center w-11 h-11 bg-white/10 text-white rounded-xl flex-shrink-0">
-                            <Icon className="text-lg" />
+                            <FaBookOpen className="text-lg" />
                           </div>
-                          <div className="min-w-0">
-                            <h3 className="text-white font-semibold">{course.title}</h3>
-                            <p className="text-xs text-gray-500 truncate">{course.topics.join(' · ')}</p>
-                          </div>
+                          <h3 className="text-white font-semibold">{subjectName(course)}</h3>
                         </div>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           {items.length > 0 && (
@@ -422,32 +416,11 @@ export default function DashboardPage() {
                   )
                 })}
 
-                {/* Materials whose subject doesn't match a listed course. */}
-                {(materialsByCourse.other?.length ?? 0) > 0 && (
-                  <div className="rounded-xl border border-gray-800 bg-gray-950 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => toggleCourse('other')}
-                      aria-expanded={openCourses.has('other')}
-                      className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-gray-900/60 transition-colors"
-                    >
-                      <div className="flex items-center gap-4 min-w-0">
-                        <div className="flex items-center justify-center w-11 h-11 bg-white/10 text-white rounded-xl flex-shrink-0">
-                          <FaFileAlt className="text-lg" />
-                        </div>
-                        <h3 className="text-white font-semibold">{t.otherMaterials}</h3>
-                      </div>
-                      <div className="flex items-center gap-3 flex-shrink-0">
-                        <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-white/10 text-gray-300 border border-white/20">
-                          {materialsByCourse.other.length}
-                        </span>
-                        <FaChevronDown className={`text-gray-500 transition-transform duration-200 ${openCourses.has('other') ? 'rotate-180' : ''}`} />
-                      </div>
-                    </button>
-                    {openCourses.has('other') && (
-                      <div className="px-5 pb-5 pt-1">{renderMaterials(materialsByCourse.other)}</div>
-                    )}
-                  </div>
+                {personalMaterials.length > 0 && (
+                  <section className="pt-4">
+                    <h3 className="text-white font-semibold mb-3">{t.personalMaterials}</h3>
+                    {renderMaterials(personalMaterials)}
+                  </section>
                 )}
               </div>
             </motion.div>
@@ -496,17 +469,20 @@ export default function DashboardPage() {
                 <p className="text-gray-400">{t.submitSub}</p>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                {courseNotice ? (
+                  <p role="status" className="bg-gray-900 border border-gray-800 rounded-2xl p-8 text-gray-400">{courseNotice}</p>
+                ) : (
                 <form onSubmit={handleUpload} className="bg-gray-900 border border-gray-800 rounded-2xl p-8 space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-300 mb-2">{t.titleLabel}</label>
                     <input type="text" required value={upload.title} onChange={(e) => setUpload((p) => ({ ...p, title: e.target.value }))} className={inputClasses} />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-300 mb-2">{t.subjectLabel}</label>
-                    <select value={upload.subjectId} onChange={(e) => setUpload((p) => ({ ...p, subjectId: e.target.value }))} className={inputClasses}>
-                      <option value="">{t.chooseSubject}</option>
-                      {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>{pick({ en: s.name_en, zh: s.name_zh }, lang)}</option>
+                    <label htmlFor="submission-subject" className="block text-sm font-medium text-gray-300 mb-2">{t.subjectLabel}</label>
+                    <select id="submission-subject" required value={selectedSubject} onChange={(e) => setUpload((p) => ({ ...p, subjectId: e.target.value }))} className={inputClasses}>
+                      {courses.length > 1 && <option value="">{t.chooseSubject}</option>}
+                      {courses.map((s) => (
+                        <option key={s.id} value={s.id}>{subjectName(s)}</option>
                       ))}
                     </select>
                   </div>
@@ -523,6 +499,7 @@ export default function DashboardPage() {
                   </Button>
                   {uploadState === 'done' && <p className="text-green-400 text-sm">{t.uploaded}</p>}
                 </form>
+                )}
 
                 <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8">
                   <h3 className="text-xl font-bold text-white mb-6">{t.mySubmissions}</h3>

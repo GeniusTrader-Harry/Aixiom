@@ -64,10 +64,11 @@ export async function submitWork({ userId, title, subjectId, note, file }) {
   if (error) throw error
 }
 
-export async function listMyEnrollments() {
+export async function listMyEnrollments(studentId) {
   const { data, error } = await supabase
     .from('enrollments')
-    .select('*, subjects(name_en, name_zh)')
+    .select('subject_id, subjects(name_en, name_zh)')
+    .eq('student_id', studentId)
   if (error) throw error
   return data
 }

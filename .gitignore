@@ -17,6 +17,9 @@ dist-ssr
 .env.*
 !.env.example
 
+# Marketing card assets (kept out of the repo)
+teacher-cards/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
